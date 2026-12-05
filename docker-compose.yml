@@ -17,6 +17,7 @@ services:
       retries: 12
 
   app:
+    image: iamyasser/bike-share-platform:app
     build: .
     restart: unless-stopped
     init: true

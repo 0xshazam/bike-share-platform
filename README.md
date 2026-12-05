@@ -203,7 +203,26 @@ as a GitHub Actions artifact for seven days. CI uses fixtures, not the team GCS 
    **Actions → Publish Docker Hub image → Run workflow**, selecting main.
 
 Both automatic and manual releases run the checks, then tag and push that exact built
-image as `iamyasser/bike-share-platform:sha-<full-commit-SHA>`. It does not rebuild
+image with three tags in `iamyasser/bike-share-platform`:
+
+| Tag | Purpose |
+|---|---|
+| `app` | Combined HTML frontend, Python API and pipeline workers; used by Compose |
+| `latest` | Alias for the most recently published release |
+| `sha-<full-commit-SHA>` | Trace the image back to its source commit |
+
+All three tags reference the same image, without three copies of its layers.
+PostgreSQL uses the official `postgres:15` image. The frontend and backend share
+one process, so there are no separate frontend/backend images.
+
+To use the published image after the first-time .env/key setup:
+
+```bash
+docker compose pull app
+docker compose up -d --no-build
+```
+
+For local code changes use `docker compose up -d --build`. CI does not rebuild
 after validation. This is continuous delivery to Docker Hub; no remote deployment is
 configured. The workflows must run on GitHub before claiming CI or publication
 succeeded there. Local startup remains `docker compose up -d --build`.
