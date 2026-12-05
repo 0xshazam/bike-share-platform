@@ -40,6 +40,8 @@ class PipelineRuntime:
             "collector_running": False, "collector_enabled": self.collector_enabled,
             "live_refreshing": False, "live_refreshed_at": None, "live_error": None,
             "job": None, "last_job": None,
+            "counters": {"jobs_completed": 0, "jobs_failed": 0,
+                         "live_refresh_failures": 0, "collector_starts": 0},
             "steps": {key: {"state": "pending", "detail": label} for key, label in [
                 ("database", "Create Bronze, Silver and Gold"),
                 ("history", "Prepare April trip sample"),
@@ -116,6 +118,7 @@ class PipelineRuntime:
                 self.children.discard(self.collector)
             self.collector = self._launch(["collect_live.py"])
             process = self.collector
+            self.state["counters"]["collector_starts"] += 1
         threading.Thread(target=self._read, args=(process, "collector"), daemon=True).start()
         self.log("Live collector started", "collector")
 
@@ -255,6 +258,7 @@ class PipelineRuntime:
                                               "result": "done" if ok else "error"}
                     self.state["job"] = None
                     self.state["phase"] = "ready" if ok else "attention"
+                    self.state["counters"]["jobs_completed" if ok else "jobs_failed"] += 1
                 self.jobs.task_done()
 
     def _live_loop(self):
@@ -285,6 +289,7 @@ class PipelineRuntime:
                 except Exception as exc:
                     with self.lock:
                         self.state["live_error"] = str(exc)
+                        self.state["counters"]["live_refresh_failures"] += 1
                     self.log(str(exc), "live refresh", "error")
                     next_refresh = time.monotonic() + 15
                 finally:

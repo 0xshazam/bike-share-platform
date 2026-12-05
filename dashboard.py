@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
 import psycopg
-from src.web import queries
+from src.web import queries, monitoring
 from src.web.runtime import PipelineRuntime
 
 ROOT = Path(__file__).resolve().parent
@@ -71,6 +71,17 @@ class Handler(BaseHTTPRequestHandler):
         params = parse_qs(path.query)
         if path.path == "/api/health":
             self.send_json(200, {"ok": True, "database_ready": self.server.runtime.ready.is_set()})
+            return
+        if path.path == "/api/ready":
+            report = monitoring.readiness(self.server.runtime.ready.is_set())
+            self.send_json(200 if report["ready"] else 503, report)
+            return
+        if path.path in ("/api/monitoring", "/metrics"):
+            report = monitoring.snapshot(self.server.runtime)
+            if path.path == "/metrics":
+                self.send_content(200, monitoring.metrics(report).encode("utf-8"), "text/plain; version=0.0.4; charset=utf-8")
+            else:
+                self.send_json(200, report)
             return
         if path.path == "/api/status":
             self.send_json(200, {**self.server.runtime.snapshot(), "action_token": self.server.action_token})

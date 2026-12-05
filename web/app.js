@@ -26,7 +26,8 @@ const views = {
  demand:["MISSION 02 · HISTORICAL PATTERNS","Understand when people ride.","Explore departures, busy routes, and rain comparisons in the loaded sample.","Demand & weather"],
  loss:["MISSION 03 · HEURISTIC ESTIMATE","Where availability limits demand.","Estimate unmet departures during trusted observed empty intervals today.","Lost-trip estimate"],
  usage:["MISSION 04 · LOADED HISTORY","See the shape of ridership.","Trip totals, electric-bike share, and rider mix for the data we have loaded.","Usage over time"],
- architecture:["THE PLATFORM, EXPLAINED","One platform. A clear data path.","How the browser, Python backend, and PostgreSQL work together.","How it works"]
+ architecture:["THE PLATFORM, EXPLAINED","One platform. A clear data path.","How the browser, Python backend, and PostgreSQL work together.","How it works"],
+ monitoring:["PLATFORM ENGINEERING","Know when the pipeline needs you.","Application availability, data freshness, worker failures, and quality signals.","Platform health"]
 };
 
 function toast(message) {
@@ -147,6 +148,20 @@ function usage(d) {
  panel("Who is riding?","Membership mix in the accepted loaded sample.",'<div class="metric-row"><div class="donut">'+donut+'</div><div class="mix-legend"><div>Members<strong>'+fmt(members)+'</strong></div><div>Casual riders<strong>'+fmt(casual)+'</strong></div></div></div>')+'</div>'+
  panel("Loaded monthly results","Monthly evolution and today-versus-usual are not yet established from this sample.",table(["Month","Trips","E-bike share","Classic bikes","Members","Casual"],h.monthly.map(r=>[months[r.month-1]+" "+r.year,fmt(r.total_trips),fmt(r.ebike_share_pct,1)+"%",fmt(r.classic_trips),fmt(r.member_trips),fmt(r.casual_trips)])));
 }
+function monitoring(d) {
+ const db=d.database,c=d.counters;
+ const statusClass={healthy:"good",paused:"neutral",initializing:"blue",warning:"warn",critical:"bad"};
+ const duration=(s)=>s===null || s===undefined?"—":s<60?fmt(s)+" s":fmt(s/60,1)+" min";
+ const signals=[["Original live archive",d.ages.archive,"180 s"],["Bronze live response",d.ages.bronze,"180 s"],["Silver live observations",d.ages.live,"180 s"],["Processed forecast",d.ages.forecast,"120 min"]];
+ const alerts=d.alerts.map(a=>['<span class="badge '+({critical:"bad",warning:"warn",info:"blue"}[a.severity])+'">'+esc(a.severity)+'</span>','<strong>'+esc(a.title)+'</strong><br><span class="muted">'+esc(a.detail)+'</span>']);
+ return '<div class="notice"><strong>Operational status</strong><span class="badge '+statusClass[d.status]+'">'+esc(d.status.toUpperCase())+'</span></div>'+
+ '<div class="kpi-grid">'+kpi("PostgreSQL probe",db.up?"UP":"DOWN",db.schema_ready?"Schema is ready":"Schema is not ready",db.up)+kpi("Live model age",duration(d.ages.live),"Target: at most 3 minutes")+kpi("File-to-model lag",duration(d.loader_lag_seconds),"Target: at most 2 minutes")+kpi("Quarantine share",d.quarantine_percent===null?"—":fmt(d.quarantine_percent,2)+"%","Review above 1% of processed trips")+'</div>'+
+ '<div class="two-col">'+panel("Freshness, not just uptime","A working webpage does not guarantee fresh source data.",table(["Signal","Age","Target"],signals.map(a=>[a[0],duration(a[1]),a[2]])))+panel("Current alerts","Evaluated automatically from timestamps and process state.",d.alerts.length?table(["Severity","What needs attention"],alerts):'<div class="callout"><strong>No active alerts.</strong><br>Database access, collection and freshness are within the configured thresholds.</div>')+'</div>'+
+ '<div class="two-col">'+panel("Worker events","Counters reset when the app container restarts.",table(["Event","Count"],[["Completed batch jobs",fmt(c.jobs_completed||0)],["Failed batch jobs",fmt(c.jobs_failed||0)],["Live refresh failures",fmt(c.live_refresh_failures||0)],["Collector starts",fmt(c.collector_starts||0)]])+'<p class="fine-print">App uptime: '+duration(d.uptime_seconds)+'. Intentional pauses are distinguished from an unexpectedly stopped collector.</p>')+
+ panel("Delivery and observability","Small, explainable tools for the platform.",'<p class="architecture-copy">CI tests against PostgreSQL and builds the image. The Docker Hub release workflow runs those checks before publishing a commit-tagged image to <strong>iamyasser/bike-share-platform</strong>.</p><a class="code-line" href="/metrics" target="_blank" rel="noopener">GET /metrics — Prometheus text format</a><p class="fine-print">Liveness: /api/health · database readiness: /api/ready. A Prometheus/Grafana server is not bundled.</p>')+'</div>'+
+ '<div class="callout">Quarantine includes analytical exclusions: a high share is a review signal, not proof of corrupted data. Alerts stay in this dashboard. External notifications and remote deployment are not configured.</div>';
+}
+
 function architecture() {
  return panel("From browser interaction to a database answer","One local address, two Docker services, three data layers.",
  '<div class="architecture-flow"><div class="flow-card"><b>Browser</b><p>HTML builds the page. CSS styles it. JavaScript requests JSON and updates the visible numbers automatically.</p></div><div class="flow-card"><b>Python backend</b><p>Serves the frontend, validates controls, runs background jobs, and executes fixed read-only queries for mission results.</p></div><div class="flow-card"><b>PostgreSQL</b><p>Bronze stores source records. Silver cleans and links them. Gold views expose operational answers.</p></div><div class="flow-card"><b>Data sources</b><p>GBFS live station feeds, GCS historical trips, and Open-Meteo weather. Original files remain in data/raw/.</p></div></div>'+
@@ -169,12 +184,12 @@ async function loadView(replace=false) {
  const request=new AbortController();
  viewRequest=request;
  const requested=currentView;
- const endpoints={overview:"/api/overview",live:"/api/live?state="+encodeURIComponent(liveState)+"&q="+encodeURIComponent(liveSearch)+"&page="+livePage,demand:"/api/demand?day="+selectedDay+"&hour="+selectedHour,loss:"/api/loss",usage:"/api/usage"};
+ const endpoints={overview:"/api/overview",live:"/api/live?state="+encodeURIComponent(liveState)+"&q="+encodeURIComponent(liveSearch)+"&page="+livePage,demand:"/api/demand?day="+selectedDay+"&hour="+selectedHour,loss:"/api/loss",usage:"/api/usage",monitoring:"/api/monitoring"};
  $("content").setAttribute("aria-busy","true");
  try {
    const data=await api(endpoints[currentView],{signal:request.signal});
    if(requested!==currentView)return;
-   render(({overview,live,demand,loss,usage}[currentView])(data));
+   render(({overview,live,demand,loss,usage,monitoring}[currentView])(data));
    $("data-error").hidden=true;
  } catch(error) {
    if(error.name==="AbortError")return;

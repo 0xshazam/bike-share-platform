@@ -165,13 +165,80 @@ Verified real sample: 965,093 raw trips -> 964,143 accepted + 950 quarantined
 April 1–15; about 96.8% of departures match currently active live stations.
 Historical-only station identifiers are retained. Live/forecast counts keep changing.
 
-## Code to read
+## Platform health and Docker Hub delivery
+
+Open **Platform health** in the dashboard. It separates HTTP availability,
+database readiness, a running collector, and fresh data. Alerts appear in the
+page; no external notification service or Prometheus/Grafana server is bundled.
+
+| Endpoint / signal | Meaning |
+|---|---|
+| `/api/health` | HTTP process responds; this alone does not prove the database works |
+| `/api/ready` | Uncached database/schema check; HTTP 503 when not ready; Compose health check |
+| `/api/monitoring` | Freshness, worker counters, quality counts and evaluated alerts |
+| `/metrics` | Prometheus-compatible text for a future external scraper |
+| Live freshness | Warn about delayed collection/model observations after 180 seconds |
+| Loading lag | Warn when the latest archived file leads the live model by over 120 seconds |
+| Forecast freshness | Warn after two hours without a processed forecast |
+| Quarantine share | Review above 1%; includes analytical exclusions, not only corrupt data |
+
+Database monitoring is cached for 10 seconds. Worker counters reset when the app
+restarts. App Docker logs rotate at 10 MB per file, with three files retained.
+Try pausing/starting collection and watch its intentional paused state. Automated
+tests cover stale data and unavailable databases without interrupting your real DB.
+
+**CI:** pushes to main and pull requests run Python tests against a fresh
+PostgreSQL 15 service, check JavaScript syntax and Compose configuration, build the
+image, and check that local data/credentials are absent. The test report is kept
+as a GitHub Actions artifact for seven days. CI uses fixtures, not the team GCS key.
+
+**Docker Hub release setup (once):**
+
+1. Create the Docker Hub repository `iamyasser/bike-share-platform` if needed.
+2. Create a Docker Hub access token with write permission. Store it directly in
+   GitHub repository **Settings → Secrets and variables → Actions → New repository
+   secret**, named `DOCKERHUB_TOKEN`. Keep the token out of files and chat.
+3. Push the code to GitHub, then open **Actions → Publish Docker Hub image → Run
+   workflow**, selecting main.
+
+The manual release runs the same checks, then tags and pushes that exact built
+image as `iamyasser/bike-share-platform:sha-<full-commit-SHA>`. It does not rebuild
+after validation. Publication is a manual release; no remote deployment is
+configured. The workflows must run on GitHub before claiming CI or publication
+succeeded there. Local startup remains `docker compose up -d --build`.
+
+## Six-minute presentation and demo
+
+1. **Problem / missions (30 seconds):** explain station availability, demand and
+   weather, potential lost trips, and usage. Overview shows their results and scope.
+2. **Architecture — Yasser (one minute):** browser fetches JSON from the Python
+   server; it queries Gold views in PostgreSQL. Separate background workers collect
+   live files and load/transform data. Two containers, persistent DB volume,
+   read-only team-key mount, one Compose startup command.
+3. **Data — Yassine (one minute):** three sources, Bronze/Silver/Gold, station-code
+   mapping, NYC timezone, quarantine and replay protection. Show the sample counts.
+4. **Missions — together (two minutes):** demonstrate Live board, Demand & weather,
+   Loss estimate, and Usage. Explain the partial April dataset, heuristic loss
+   estimate, and why one partial month does not establish a trend.
+5. **Operations — Yasser (one minute):** show Platform health, live freshness and
+   loading lag; pause/start collection. Explain health versus readiness. Show CI
+   results and Docker Hub image only after those remote runs have actually passed.
+6. **Limits / next steps (30 seconds):** complete history, validate analytical
+   assumptions, add external alerting and remote deployment if required.
+
+Read this walkthrough, then use **How it works** to follow one browser request
+through Python to a Gold view. You do not need to defend every transformation line;
+you should explain startup, persistence, worker execution, API flow and failures.
+
+## Implementation files
 
 - docker-compose.yml: only db + app; persistence, health checks, key mount and ports.
 - Dockerfile: packages code and starts dashboard.py.
 - dashboard.py: HTTP routes, static files, JSON serialization and action validation.
 - src/web/runtime.py: automatic startup, separate live worker and batch job queue.
 - src/web/queries.py: fixed dashboard queries and cache.
+- src/web/monitoring.py: database probes, freshness rules and metrics.
+- .github/workflows/: CI verification and manual Docker Hub release.
 - web/app.js: fetch JSON, render the current mission, poll automatically.
 - collect_live.py: original live HTTP responses and provenance.
 - src/bronze/loader.py: transaction-safe loading of completed files.

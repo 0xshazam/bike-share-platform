@@ -5,7 +5,7 @@ import psycopg
 from dotenv import load_dotenv
 
 
-def connect():
+def connect(timeout=10):
     load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
     return psycopg.connect(
         host=os.getenv("DB_HOST", "localhost"),
@@ -13,5 +13,5 @@ def connect():
         user=os.environ["DB_USER"],
         password=os.environ["DB_PASSWORD"],
         dbname=os.environ["DB_NAME"],
-        connect_timeout=10,
+        connect_timeout=timeout,
     )

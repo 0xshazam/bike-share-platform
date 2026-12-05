@@ -95,3 +95,29 @@ def test_failed_queries_do_not_return_connection_details(api_server, monkeypatch
     response=requests.get(base+"/api/overview", timeout=5)
     assert response.status_code == 503
     assert "private connection details" not in response.text
+
+
+def test_readiness_is_separate_from_liveness(api_server, monkeypatch):
+    from src.web import monitoring
+    base, _ = api_server
+    monkeypatch.setattr(monitoring,"readiness",lambda initialized: {
+        "database_up":False,"schema_ready":False,"ready":False})
+    assert requests.get(base+"/api/health",timeout=5).status_code==200
+    assert requests.get(base+"/api/ready",timeout=5).status_code==503
+    monkeypatch.setattr(monitoring,"readiness",lambda initialized: {
+        "database_up":True,"schema_ready":True,"ready":True})
+    assert requests.get(base+"/api/ready",timeout=5).status_code==200
+
+
+def test_metrics_remain_available_when_database_is_down(api_server, monkeypatch):
+    from src.web import monitoring
+    base, _ = api_server
+    result=monitoring.evaluate({"phase":"ready","database_ready":True},
+                              {"up":False,"schema_ready":False},None)
+    monkeypatch.setattr(monitoring,"snapshot",lambda runtime:result)
+    response=requests.get(base+"/metrics",timeout=5)
+    assert response.status_code==200
+    assert "text/plain" in response.headers["Content-Type"]
+    assert "version=0.0.4" in response.headers["Content-Type"]
+    assert "bikeshare_database_up 0.0" in response.text
+    assert requests.get(base+"/api/monitoring",timeout=5).json()["status"]=="critical"
