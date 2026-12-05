@@ -58,6 +58,9 @@ def transform_stations():
 
 
 def transform_station_status(mapping):
+    if not mapping:
+        logger.warning("Waiting for station information; status snapshots remain unprocessed")
+        return
     processed = valid_total = quarantined = excluded = 0
     while True:
         with get_conn() as conn:

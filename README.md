@@ -1,230 +1,210 @@
-# Bike Share Platform — terminal MVP
+# Bike Share Platform — live dashboard MVP
 
-A two-person Citi Bike data platform using Python, PostgreSQL 15 and SQL.
-Yassine's data model is integrated with Yasser's existing infrastructure and live archive.
-There are still only **two Docker services: db and app**. No dashboard framework.
+**CitiScope** is the team's local operations dashboard: plain HTML/CSS/JavaScript,
+a Python backend, and PostgreSQL 15. Yasser owns platform integration and the
+interface; Yassine owns the data model and analytical interpretation.
 
-Verified locally on December 5, 2026:
-- Authenticated GCS download, real GBFS snapshots and real Open-Meteo responses.
-- One April CSV part: 965,093 raw trips -> 964,143 accepted + 950 quarantined.
-- Quarantine: 939 missing station IDs; 11 outside the duration inclusion policy.
-- 24,020 live observations and 864 UTC-hour/product weather rows at verification.
-- All six Gold marts returned results; Docker build/setup/query succeeded.
-- 11 tests passed, including the temporary-database integration test.
-- Exact source replay left trip, quarantine, live and weather counts unchanged.
+## Start everything with one command
 
-The accepted trip sample spans April 1–15. About 96.8% of its departures match
-stations active in the current live feed; historical-only station IDs are retained.
-These are sample measurements, not coverage claims for the whole bucket.
+Requires Docker Desktop with Linux containers. No local Python or Node installation
+is needed for normal dashboard use.
 
-## Read this first: what we built
-
-```text
-GBFS live API ---- collect_live.py --------> data/raw/gbfs/
-GCS trip ZIPs ---- gcs_downloader.py ------> data/raw/trips/
-Open-Meteo ------ weather_fetcher.py ------> data/raw/weather/
-                                               |
-                                       Bronze loader
-                                               v
-                                       bronze.* source records
-                                               |
-                                       Silver transformation
-                                               v
-                                silver.* typed rows + quarantine
-                                               |
-                                         SQL views
-                                               v
-                                     gold.mart_* answers
-```
-
-These are schemas in ONE PostgreSQL database, not separate database servers.
-Original responses/ZIPs stay on disk. Bronze JSONB is a parsed copy, not the
-byte-for-byte original. Trips are streamed from the ZIP in batches, without
-extracting large CSVs onto disk.
-
-## What changed from the starter
-
-- sql/create_tables.sql now defines Yassine's Bronze and Silver tables.
-- sql/transformations.sql now defines his Gold dimensions, facts and six marts.
-- src/ contains the implemented download, loading and transformation code.
-- All database work reuses root db.py and the existing Psycopg 3 driver.
-- Existing collect_live.py remains the only live collector.
-- A loaded-files ledger and transformation checkpoints make exact replay safe.
-- Duplicate-safe quarantine, UTC weather keys, explicit DST handling and
-  stale/offline/gap handling were added during integration.
-
-Your local .env, PostgreSQL volume and original data are preserved.
-
-## Setup on either teammate's machine
-
-Git Bash, from the repository root. Start Docker Desktop first.
+First-time preparation, from the cloned repository:
 
 ```bash
 cp .env.example .env
 ```
 
-Only copy if .env does not exist. Set DB_PASSWORD. Put the team GCS JSON key in
-secrets/gcs-key.json, or set GOOGLE_APPLICATION_CREDENTIALS in .env to its local
-path. Each machine needs its own .env and source files. Nothing in data/ is in Git.
+Only copy if .env does not exist. Set DB_PASSWORD and supply the organizer's team
+GCS JSON key. The default key path is secrets/gcs-key.json; alternatively set
+GOOGLE_APPLICATION_CREDENTIALS in .env to its existing local path.
+Keep existing database credentials when reusing an initialized pgdata volume.
 
 ```bash
-python -m venv .venv
-source .venv/Scripts/activate
-python -m pip install -r requirements.txt
 docker compose up -d --build
 ```
 
-Linux/macOS: activate with `source .venv/bin/activate`.
-Windows PowerShell: use `Copy-Item` for the copy and
-`.\.venv\Scripts\python.exe` instead of activating.
+Open **http://localhost:8000**. Both db and app stay running. The app initializes
+the database, starts live collection/refresh, and prepares the configured history
+and weather in the background. Cold initialization can take several minutes:
+April's ZIP is about 165 MB and its first CSV part contains 965,093 rows.
+The dashboard serves immediately and shows progress/errors instead of waiting
+for the entire history load.
 
-Expected: db is healthy; app creates the schema/views and exits with code 0.
-Check with `docker compose ps -a` and `docker compose logs app`.
-To reapply SQL after editing it: `python main.py init-db`.
-Host Python connects to 127.0.0.1:DB_PORT; app connects to db:5432.
+Stop with `docker compose stop`; restart with `docker compose up -d`.
+Keep the pgdata volume and data/ directory to retain your work.
 
-## Keep live results fresh: two terminals
+## What happens automatically
 
-Terminal 1 downloads original live responses. Leave it open:
+| Work | Behaviour |
+|---|---|
+| Schema setup | Apply sql/create_tables.sql and sql/transformations.sql |
+| Live collector | Fetch GBFS feeds at their own source TTL / configured minimum |
+| Live database worker | Load new files and transform live records about every 60 seconds |
+| History bootstrap | Download configured month if missing; load first BOOTSTRAP_PARTS CSV parts |
+| Weather bootstrap | Fetch matching historical weather and a recent forecast |
+| Forecast refresh | Refresh approximately hourly |
+| Browser updates | Pipeline status every 5 seconds; visible mission data every 15 seconds |
 
-```bash
-python collect_live.py
-```
+Live collection and refresh run independently of the batch worker, so a large CSV
+load does not pause live updates. One batch job runs at a time.
+Restarting skips completed source files and resumes pending transformations.
 
-Terminal 2 loads new snapshots and transforms them every 60 seconds:
+Defaults: BOOTSTRAP_MONTH=202604 and BOOTSTRAP_PARTS=1. The dashboard clearly labels
+this as one of April's four CSV parts, not a complete month. Use **Load remaining
+month** deliberately when you want the full local archive processed.
 
-```bash
-python main.py refresh-live --watch
-```
-
-Activate the virtual environment in each terminal. Ctrl+C stops that process.
-Gold views read the latest Silver data automatically. Collecting files alone
-does not refresh the database. If these processes stop, the board becomes STALE.
-
-For one fetch/refresh instead:
-
-```bash
-python collect_live.py --once
-python main.py refresh-live
-python main.py live-board
-```
-
-## Fetch and load history/weather
-
-Run downloads with host Python so the key path in your local .env is available.
-The authenticated bucket is **dbtaquila-bikeshare-history** (hyphens).
+The actual authenticated bucket is **dbtaquila-bikeshare-history** (hyphens).
 The underscore spelling returned 404 during verification.
 
-```bash
-python -m src.ingestion.gcs_downloader --list
-python -m src.ingestion.gcs_downloader --months 202604
-python -m src.ingestion.weather_fetcher --start-date 2026-04-01 --end-date 2026-05-01
-python -m src.bronze.loader --limit-parts 1
-python main.py transform
+## Use and test the dashboard together
+
+1. Wait for **Pipeline activity → Ready**. If a step fails, inspect its log and use
+   Retry initialization after resolving the source/configuration issue.
+2. Open Live station board. Search by station name/code and filter EMPTY/FULL/etc.
+3. Leave the page open: collected time, station report time, states and observed
+   durations update without reloading the page.
+4. Pause live collection, then start it again. Original data and database rows remain.
+5. Explore each mission's KPIs and read its scope/method note.
+6. Use Replay sample. Historical accepted/quarantine counts stay stable; new live
+   observations can legitimately increase.
+7. Open How it works to explain the frontend/backend connection to the jury.
+
+Refresh now loads the most recently archived live files. It does not bypass the
+source's polling interval. Refresh weather retrieves a new forecast.
+Do not also run a manual collector/watch loop while the dashboard owns them.
+
+Both the website and its API are published only on your machine's loopback address.
+The team key is mounted read-only in app at /run/secrets/gcs_key and is never sent
+to the browser or copied into the image.
+
+## How the frontend connects to the backend
+
+```text
+Browser: web/index.html + style.css + app.js
+    |
+    | fetch GET /api/live (JSON)
+    v
+Python: dashboard.py + src/web/queries.py
+    |
+    | parameterized, read-only SELECT
+    v
+PostgreSQL: gold.mart_live_board
+    |
+    v
+JSON response -> JavaScript renders the table and KPIs
 ```
 
-April's ZIP is about 165 MB and contains four CSV parts. --limit-parts 1 always
-selects the first part of each ZIP, including on replay. This is a smoke test,
-not the full month. To load the remaining local parts deliberately:
+The same Python server serves HTML, CSS, JavaScript and /api/* on port 8000.
+There is no separate frontend service or build system.
 
-```bash
-python -m src.bronze.loader
-python main.py transform
+- GET /api/status: worker state, initialization steps and bounded activity log.
+- GET /api/overview: KPIs, coverage and source freshness.
+- GET /api/live: searchable/paged station board.
+- GET /api/demand: weekday/hour demand, routes and rain comparisons.
+- GET /api/loss: observed empty intervals and heuristic unmet-demand estimates.
+- GET /api/usage: loaded monthly totals and rider/bike mix.
+- POST /api/actions: fixed pipeline actions, protected by a same-origin action token.
+
+Mission queries read Gold. Monitoring also reads file ledgers and quality counts.
+Results have short server caches (10–90 seconds; route ranking up to 120 seconds).
+Completed pipeline stages invalidate the relevant cache.
+HTTP/app availability, collection freshness and station report freshness are separate
+signals; an updating webpage can still correctly show STALE source records.
+
+## Data flow and tables
+
+```text
+GBFS --------> data/raw/gbfs/ ----+
+GCS ZIPs ----> data/raw/trips/ ---+--> Bronze --> Silver + quarantine --> Gold
+Open-Meteo --> data/raw/weather/ -+
 ```
 
-That can take minutes and more database storage. Progress reports staged rows;
-a CSV part is marked complete only after its full transaction commits. A failed
-part rolls back, and rerunning resumes from completed files. The archive stays
-compressed on disk. Downloads validate checksums and use a generation marker.
-
-Weather is requested as UTC Unix hours. Forecast values can be refreshed.
-The archive request ends May 1 to cover the last April NYC-local hours.
-
-Docker can load the already downloaded files through the data bind mount:
-
-```bash
-docker compose run --rm app python -m src.bronze.loader --limit-parts 1
-docker compose run --rm app python main.py transform
-docker compose run --rm app python main.py live-board
-```
-
-## Tables you should understand
+Original HTTP bodies/ZIPs stay on disk. Bronze JSONB is a parsed copy; it does not
+replace the byte-for-byte archive. CSVs stream from compressed ZIPs in batches
+without extracting large files onto disk.
 
 | Table | Meaning of one row / key |
 |---|---|
 | bronze.loaded_files | One successfully committed source file or ZIP/CSV part |
 | bronze.gbfs_snapshots_raw | One collected response, identified by source_file |
-| bronze.trips_raw | One source CSV row: source_file + source_row |
+| bronze.trips_raw | One CSV row: source_file + source_row |
 | bronze.weather_raw | One collected weather response |
-| silver.stations | One station_code, matching GBFS short_name and trip station IDs |
+| silver.stations | One station_code; GBFS short_name bridges live UUIDs to trip IDs |
 | silver.station_status | One station at one fetched_at_utc; report time is separate |
 | silver.trips | One accepted ride_id |
 | silver.weather_hourly | One UTC hour + archive/forecast product |
-| silver.quarantine_* | Rejected rows with source identity and reason; replay does not append copies |
+| silver.quarantine_* | Rejected records with a stable source identity and reason |
 
-Region 71/185 plus the documented NYC bounding box define the initial live scope.
-Unknown regions remain in Bronze and are counted as excluded. Historical-only
-stations from accepted trips retain their identifiers, including end-only stations.
-Measured linkage coverage must still be reviewed with Yassine.
+A CSV part commits with its ledger record, or rolls back entirely. Silver
+checkpoints commit with accepted/quarantined records. Exact replay does not append
+duplicates. Status waits for station information before marking snapshots processed.
 
-## Test it yourselves
+## Which missions are implemented?
 
-Run `python -m pytest -q`: offline tests pass; the database test is skipped by default.
-The opt-in test creates and removes its own temporary database on the same server:
+| Mission | Result and honest scope |
+|---|---|
+| 1. Live board | Working live view with EMPTY/FULL/OK plus OFFLINE/STALE/UNKNOWN/UNAVAILABLE |
+| 2. Demand/routes/rain | Working queries on loaded history; default dataset is a sample |
+| 3. Lost trips | Heuristic estimate over usable observed intervals, not measured lost rides |
+| 4. Usage over time | Loaded totals/shares; one partial month cannot establish monthly evolution |
+
+Observed duration ends at the last observation, not an assumed continuous outage
+since the source's report time. Gaps over 3 minutes break continuity; source reports
+older than 5 minutes are stale. Missing demand remains NULL, not an invented zero.
+April demand applied to December has a seasonal mismatch.
+
+Demand includes zero-departure dates represented in the loaded network sample;
+station operating exposure is approximated. Rain comparisons are associations
+using one NYC weather coordinate. Trips shorter than 60 seconds or longer than
+24 hours are quarantined under an analytical inclusion policy. Ambiguous/nonexistent
+NYC local timestamps are quarantined instead of guessed.
+
+Verified real sample: 965,093 raw trips -> 964,143 accepted + 950 quarantined
+(939 missing station IDs, 11 duration-policy exclusions). Accepted rides span
+April 1–15; about 96.8% of departures match currently active live stations.
+Historical-only station identifiers are retained. Live/forecast counts keep changing.
+
+## Code to read
+
+- docker-compose.yml: only db + app; persistence, health checks, key mount and ports.
+- Dockerfile: packages code and starts dashboard.py.
+- dashboard.py: HTTP routes, static files, JSON serialization and action validation.
+- src/web/runtime.py: automatic startup, separate live worker and batch job queue.
+- src/web/queries.py: fixed dashboard queries and cache.
+- web/app.js: fetch JSON, render the current mission, poll automatically.
+- collect_live.py: original live HTTP responses and provenance.
+- src/bronze/loader.py: transaction-safe loading of completed files.
+- src/silver/: validation, station mapping, typing and quarantine.
+- sql/create_tables.sql and sql/transformations.sql: table/view contracts.
+
+## Optional developer commands
+
+Normal operation needs only Compose. For editing/testing with host Python:
 
 ```bash
+python -m venv .venv
+source .venv/Scripts/activate
+python -m pip install -r requirements.txt
+python -m pytest -q
 RUN_DB_TESTS=1 python -m pytest -q
 ```
 
-It checks duplicate replay, quarantine replay, missing optional fields, ambiguous
-DST times, weather refresh, zero-demand dates/hours, and rollback after an
-interrupted 10,000-row insert. Synthetic rows never enter the project database.
+Linux/macOS: use source .venv/bin/activate. In PowerShell, use
+.\.venv\Scripts\python.exe and set $env:RUN_DB_TESTS='1' before pytest.
 
-For real-data checks, enter SQL (example user/database names):
+Database tests create/remove their own temporary databases on the same server.
+Fixtures never enter the project database. Tests cover source replay, quarantine,
+DST, zero-demand dates/hours, rollback, automatic initialization from an empty
+database, and the HTTP API/controls.
+
+CLI tools remain available for debugging; avoid running a second live worker:
 
 ```bash
-docker compose exec db psql -U bikeshare -d bikeshare
+docker compose logs -f app
+docker compose run --rm app python main.py live-board
+docker compose run --rm app python main.py init-db
 ```
 
-Then run:
-
-```sql
-SELECT COUNT(*) FROM bronze.trips_raw;
-SELECT COUNT(*) FROM silver.trips;
-SELECT quarantine_reason, COUNT(*) FROM silver.quarantine_trips GROUP BY 1;
-SELECT state, COUNT(*) FROM gold.mart_live_board GROUP BY 1;
-SELECT * FROM gold.mart_busiest_routes ORDER BY total_trips DESC LIMIT 5;
-SELECT * FROM gold.mart_weather_impact LIMIT 5;
-SELECT * FROM gold.mart_usage_monthly;
-```
-
-Exit with `\q`. Repeat the smoke loader and transform commands: trip and trip
-quarantine counts should stay unchanged. New live snapshots legitimately add
-observations. Stop a loader and rerun to check recovery.
-
-## MVP limits to explain honestly
-
-- The smoke dataset is ONE of four April CSV parts; three parts remain unloaded.
-  Monthly totals, routes and demand describe the loaded sample.
-- Empty/full duration is observed since collection, ending at the last observation;
-  gaps over 3 minutes break continuity. Source reports older than 5 minutes are stale.
-- OFFLINE, STALE, UNKNOWN and UNAVAILABLE are exposed separately from EMPTY/FULL/OK.
-- Lost trips are an estimate between usable observations, split at hour boundaries.
-  Missing historical demand produces NULL, not an invented zero. April demand
-  applied to December has a seasonal mismatch.
-- Demand includes zero-departure dates represented in the loaded network sample.
-  Station activation/exposure is an approximation, not verified operating history.
-- Trips shorter than 60 seconds or longer than 24 hours are quarantined under an
-  analytical inclusion policy; such trips are not necessarily corrupted.
-- Ambiguous/nonexistent NYC local timestamps are quarantined rather than guessed.
-- Weather is one NYC coordinate and rain comparisons are associations, not causation.
-- Gold historical views may become slow as data grows; materialization is a later choice.
-
-Keep .env, keys, data/, logs and .venv out of Git. `docker compose stop` preserves
-the database; do not delete its volume to stop work. Changing .env alone does not
-change credentials in an initialized database.
-
-Official source references:
-[GBFS](https://gbfs.org/documentation/reference/),
-[GCS Python client](https://cloud.google.com/python/docs/reference/storage/latest),
-[Open-Meteo](https://open-meteo.com/en/docs).
+All of data/, .env, .venv/, secrets/, gcs-key.json and logs stay out of Git.
+Changing .env alone does not update credentials in an initialized PostgreSQL database.

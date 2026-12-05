@@ -156,14 +156,17 @@ def load_trip_zips(limit_parts=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit-parts", type=int, help="First N CSV parts per ZIP; replay selects the same parts")
+    parser.add_argument("--source", choices=["all", "live", "weather", "trips"], default="all")
     args = parser.parse_args()
     if args.limit_parts is not None and args.limit_parts < 1:
         parser.error("--limit-parts must be positive")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    run_sql_file(SQL_DIR / "create_tables.sql")
-    load_gbfs_files()
-    load_weather_files()
-    load_trip_zips(args.limit_parts)
+    if args.source in ("all", "live"):
+        load_gbfs_files()
+    if args.source in ("all", "weather"):
+        load_weather_files()
+    if args.source in ("all", "trips"):
+        load_trip_zips(args.limit_parts)
 
 
 if __name__ == "__main__":

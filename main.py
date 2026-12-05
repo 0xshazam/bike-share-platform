@@ -10,7 +10,7 @@ from db import connect
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["init-db", "load", "transform", "refresh-live", "live-board"])
+    parser.add_argument("command", choices=["init-db", "load", "transform", "transform-batch", "refresh-live", "live-board"])
     parser.add_argument("--watch", action="store_true", help="Repeat refresh-live every 60 seconds; Ctrl+C stops")
     args = parser.parse_args()
     if args.watch and args.command != "refresh-live":
@@ -29,6 +29,10 @@ if __name__ == "__main__":
         load_weather_files()
         load_trip_zips()
         print("Completed local archive loading")
+    elif args.command == "transform-batch":
+        from src.silver.transform import transform_weather, transform_trips
+        transform_weather()
+        transform_trips()
     elif args.command in ("transform", "refresh-live"):
         from src.bronze.loader import load_gbfs_files
         from src.silver.transform import main as transform, transform_stations, transform_station_status

@@ -2,6 +2,7 @@
 !collect_live.py
 !db.py
 !main.py
+!dashboard.py
 !requirements.txt
 !sql/
 !sql/**
@@ -9,3 +10,5 @@
 !src/**
 **/__pycache__/
 **/*.pyc
+!web/
+!web/**

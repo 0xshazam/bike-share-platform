@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#122b32">
+<title>CitiScope — Bike Share Operations</title>
+<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<aside class="sidebar">
+  <a class="brand" href="#overview" aria-label="CitiScope overview">
+    <span class="brand-mark"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><circle cx="10" cy="27" r="7"/><circle cx="31" cy="27" r="7"/><path d="m10 27 8-15 13 15H10l10-10M15 12h8m3-5h4l3 10"/></svg></span>
+    <span>CitiScope<small>BIKE SHARE OPERATIONS</small></span>
+  </a>
+  <p class="nav-caption">WORKSPACE</p>
+  <nav aria-label="Dashboard sections">
+    <a href="#overview" data-view="overview"><span class="nav-icon">◫</span>Overview</a>
+    <a href="#live" data-view="live"><span class="nav-icon">◎</span>Live station board<span class="nav-count">01</span></a>
+    <a href="#demand" data-view="demand"><span class="nav-icon">▥</span>Demand &amp; weather<span class="nav-count">02</span></a>
+    <a href="#loss" data-view="loss"><span class="nav-icon">◷</span>Lost-trip estimate<span class="nav-count">03</span></a>
+    <a href="#usage" data-view="usage"><span class="nav-icon">↗</span>Usage over time<span class="nav-count">04</span></a>
+    <a href="#architecture" data-view="architecture"><span class="nav-icon">◇</span>How it works</a>
+  </nav>
+  <div class="sidebar-bottom"><div class="city-tag">NYC</div><p>Built for better<br>station decisions.</p><small>Yasser &amp; Yassine · Hackathon MVP</small></div>
+</aside>
+<main>
+  <header class="topbar"><span id="breadcrumb">Workspace / Overview</span><div class="topbar-right"><span class="connection" id="connection">Connecting</span><time id="ny-clock"></time><span class="timezone">NEW YORK</span></div></header>
+  <div class="page">
+    <div class="page-heading"><div><p class="eyebrow" id="eyebrow">THE OPERATIONS PICTURE</p><h1 id="page-title">A clearer view of every ride.</h1><p class="subtitle" id="page-subtitle">Live stations, historical demand, and the data behind your decisions.</p></div>
+      <div class="header-actions"><span id="live-indicator" class="badge neutral">Starting pipeline</span><button id="toggle-live" class="button secondary" disabled>Pause live</button><button id="refresh-now" class="button primary" disabled>Refresh now</button></div>
+    </div>
+    <div id="data-error" class="notice error-notice" hidden role="alert"></div>
+    <div id="content" aria-live="polite" aria-busy="true"><div class="loading-panel"><span class="spinner"></span><h2>Preparing your operations workspace</h2><p>The dashboard will update as data becomes available.</p></div></div>
+    <details class="pipeline-panel" id="pipeline-panel">
+      <summary><span><span class="section-kicker">PLATFORM</span><strong>Pipeline activity</strong></span><span id="pipeline-status" class="badge neutral">Starting</span></summary>
+      <div class="pipeline-body">
+        <p class="muted">Live collection and database updates run automatically. History loads in the background.</p>
+        <div id="pipeline-steps" class="pipeline-steps"></div>
+        <div class="job-actions"><button class="button secondary batch-action" data-action="bootstrap">Retry initialization</button><button class="button secondary batch-action" data-action="weather">Refresh weather</button><button class="button secondary batch-action" data-action="sample">Replay sample</button><button class="button secondary batch-action" data-action="full-month">Load remaining month</button></div>
+        <p class="fine-print">Loading the remaining month takes several minutes and uses more database storage. Existing work is retained.</p>
+        <pre id="activity-log" tabindex="0" aria-label="Pipeline activity log">Waiting for activity…</pre>
+      </div>
+    </details>
+    <footer class="page-footer"><span>Original files retained · PostgreSQL Bronze / Silver / Gold</span><span>Page updates automatically · Operational times in New York</span></footer>
+  </div>
+</main>
+<div id="toast" role="status" class="toast" hidden></div>
+</body></html>

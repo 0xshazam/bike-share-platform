@@ -120,6 +120,8 @@ def test_archive_to_marts_replay_and_atomic_rollback(isolated_db, monkeypatch):
         save_gbfs(root, "station_status", {"data": {"stations": status}, "last_updated": report},
                   now-timedelta(seconds=seconds))
     assert loader.load_gbfs_files() == 3  # Same last_updated does not discard the second observation.
+    transform.transform_station_status({})
+    assert scalar("SELECT COUNT(*) FROM bronze.gbfs_snapshots_raw WHERE feed_name='station_status' AND silver_processed_at IS NULL") == 2
     transform.main()
     assert scalar("SELECT COUNT(*) FROM silver.station_status") == 4
     assert scalar("SELECT COUNT(*) FROM silver.quarantine_station_status") == 2
@@ -139,7 +141,15 @@ def test_archive_to_marts_replay_and_atomic_rollback(isolated_db, monkeypatch):
     assert loader.load_trip_zips(limit_parts=1) == 1
     assert loader.load_trip_zips(limit_parts=1) == 0
     assert loader.load_trip_zips() == 3
+    from src.web import queries as dashboard_queries
+    monkeypatch.setattr(dashboard_queries, "RAW_DIR", root / "raw")
+    monkeypatch.setattr(dashboard_queries, "ROOT_DIR", root)
+    dashboard_queries.invalidate()
+    assert dashboard_queries.history()["pending_rows"] == 4
+    assert not dashboard_queries.history()["complete"]
     transform.main()
+    dashboard_queries.invalidate()
+    assert dashboard_queries.history()["complete"]
     assert scalar("SELECT COUNT(*) FROM silver.trips") == 2
     assert scalar("SELECT COUNT(*) FROM silver.quarantine_trips") == 2
     assert scalar("SELECT NOT is_active_gbfs AND gbfs_station_id IS NULL FROM silver.stations WHERE station_code='H'")
@@ -185,3 +195,42 @@ def test_archive_to_marts_replay_and_atomic_rollback(isolated_db, monkeypatch):
         with pytest.raises(RuntimeError, match="simulated interruption"):
             loader.load_trip_zips()
     assert counts() == before
+
+
+def test_automatic_bootstrap_from_empty_database(isolated_db, monkeypatch):
+    from src.web.runtime import PipelineRuntime
+    root = isolated_db
+    with connect() as conn:
+        assert conn.info.dbname.startswith("bikeshare_test_")
+        conn.execute("DROP SCHEMA gold CASCADE; DROP SCHEMA silver CASCADE; DROP SCHEMA bronze CASCADE")
+    now = datetime.now(timezone.utc)
+    station = {"station_id":"A", "short_name":"A", "name":"A station", "region_id":"71",
+               "lat":40.7, "lon":-74.0, "capacity":10}
+    save_gbfs(root, "station_information", {"data":{"stations":[station]},"last_updated":int(now.timestamp())}, now)
+    save_gbfs(root, "station_status", {"data":{"stations":[{"station_id":"A", "last_reported":int(now.timestamp()),
+        "is_installed":1,"is_renting":1,"is_returning":1,"num_bikes_available":3,"num_docks_available":7}]},
+        "last_updated":int(now.timestamp())}, now)
+    write_zip(root/"raw/trips/month.zip", [("part1.csv", [trip("BOOT","A","B","2026-04-01")])])
+    save_weather(root, "boot_weather", [datetime(2026,4,1,14,tzinfo=timezone.utc)], "archive", now, 12)
+    monkeypatch.setenv("AUTO_COLLECT", "1")
+    runtime = PipelineRuntime()
+    # Use small local fixtures; the real download functions are exercised separately.
+    monkeypatch.setattr(runtime, "_history", lambda: loader.load_trip_zips(limit_parts=1))
+    monkeypatch.setattr(runtime, "_weather", lambda: loader.load_weather_files())
+    real_run = runtime.run
+    def run(args, source="pipeline"):
+        if args == ["main.py", "refresh-live"]:
+            loader.load_gbfs_files()
+            transform.transform_station_status(transform.transform_stations())
+            runtime.stop_event.set()
+        else:
+            real_run(args, source)
+    monkeypatch.setattr(runtime, "run", run)
+    monkeypatch.setattr(runtime, "_start_collector", lambda: None)
+    assert runtime._bootstrap()
+    assert runtime.ready.is_set()
+    assert all(step["state"] == "done" for step in runtime.state["steps"].values())
+    runtime._live_loop()
+    assert scalar("SELECT COUNT(*) FROM gold.mart_live_board") == 1
+    assert scalar("SELECT SUM(total_trips) FROM gold.mart_usage_monthly") == 1
+    assert scalar("SELECT COUNT(*) FROM silver.weather_hourly") == 1

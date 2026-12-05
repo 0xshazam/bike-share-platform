@@ -18,16 +18,34 @@ services:
 
   app:
     build: .
+    restart: unless-stopped
+    init: true
     env_file: .env
     environment:
       DB_HOST: db
       DB_PORT: 5432
+      DASHBOARD_HOST: 0.0.0.0
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/gcs_key
+    ports:
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
     volumes:
       - ./sql:/app/sql:ro
       - ./data:/app/data
+    secrets:
+      - gcs_key
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
 volumes:
   pgdata:
+
+secrets:
+  gcs_key:
+    file: ${GOOGLE_APPLICATION_CREDENTIALS}
