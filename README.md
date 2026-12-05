@@ -199,10 +199,9 @@ as a GitHub Actions artifact for seven days. CI uses fixtures, not the team GCS 
    GitHub repository **Settings → Secrets and variables → Actions → New repository
    secret**, named `DOCKERHUB_TOKEN`. Keep the token out of files and chat.
 3. Push the code to main. CI automatically publishes after all checks pass.
-   Pull requests test/build without publishing. To retry a release manually, open
-   **Actions → CI/CD → Run workflow**, selecting main.
+   Pull requests test/build without publishing. There is no manual workflow trigger.
 
-Both automatic and manual releases run the checks, then tag and push that exact built
+Automatic releases run the checks, then tag and push that exact built
 image with three tags in `iamyasser/bike-share-platform`:
 
 | Tag | Purpose |
@@ -258,7 +257,7 @@ you should explain startup, persistence, worker execution, API flow and failures
 - src/web/runtime.py: automatic startup, separate live worker and batch job queue.
 - src/web/queries.py: fixed dashboard queries and cache.
 - src/web/monitoring.py: database probes, freshness rules and metrics.
-- .github/workflows/ci.yml: checks → build → publish to Docker Hub on main; manual retry in the same workflow.
+- .github/workflows/ci.yml: automatic checks → build → publish to Docker Hub on main.
 - web/app.js: fetch JSON, render the current mission, poll automatically.
 - collect_live.py: original live HTTP responses and provenance.
 - src/bronze/loader.py: transaction-safe loading of completed files.

@@ -1,11 +1,10 @@
 name: CI/CD
 
-# Pull requests: test/build. Main pushes and manual main runs: test/build/publish.
+# Pull requests: test/build. Main pushes: test/build/publish automatically.
 on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -73,7 +72,7 @@ jobs:
           docker run --rm --entrypoint python bike-share-platform:ci -c "from pathlib import Path; import dashboard; assert Path('/app/web/index.html').is_file(); assert not Path('/app/.env').exists(); assert not Path('/app/data').exists(); assert not Path('/app/secrets').exists()"
       # 3. Publish only on main, after all earlier checks pass; never from a PR.
       - name: Check Docker Hub release configuration
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
@@ -83,13 +82,13 @@ jobs:
             exit 1
           fi
       - name: Sign in to Docker Hub
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v4
         with:
           username: iamyasser
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Publish the image that passed packaging checks
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           image="iamyasser/bike-share-platform:sha-$GITHUB_SHA"
           docker tag bike-share-platform:ci "$image"
