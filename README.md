@@ -156,7 +156,6 @@ Source tables, loaders, metrics and a dashboard have not been implemented yet.
 - collect_live.py: live GBFS files only.
 - sql/create_tables.sql: source-table setup.
 - sql/transformations.sql: teammate's transformations.
-- docs/DATA_CONTRACT.md: table decisions and data pitfalls.
 
 Yasser owns infrastructure, live collection and the first live load. The teammate
 owns history/weather fetching and loading, transformations and metrics.
