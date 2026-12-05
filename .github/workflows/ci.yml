@@ -90,9 +90,6 @@ jobs:
       - name: Publish the image that passed packaging checks
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          image="iamyasser/bike-share-platform:sha-$GITHUB_SHA"
-          docker tag bike-share-platform:ci "$image"
-          docker push "$image"
           for tag in app latest; do
             docker tag bike-share-platform:ci "iamyasser/bike-share-platform:$tag"
             docker push "iamyasser/bike-share-platform:$tag"

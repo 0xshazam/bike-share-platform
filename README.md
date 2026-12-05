@@ -202,15 +202,16 @@ as a GitHub Actions artifact for seven days. CI uses fixtures, not the team GCS 
    Pull requests test/build without publishing. There is no manual workflow trigger.
 
 Automatic releases run the checks, then tag and push that exact built
-image with three tags in `iamyasser/bike-share-platform`:
+image with two tags in `iamyasser/bike-share-platform`:
 
 | Tag | Purpose |
 |---|---|
 | `app` | Combined HTML frontend, Python API and pipeline workers; used by Compose |
 | `latest` | Alias for the most recently published release |
-| `sha-<full-commit-SHA>` | Trace the image back to its source commit |
 
-All three tags reference the same image, without three copies of its layers.
+Both tags reference the same image and share its layers. Earlier `sha-...` tags
+are historical releases; CI no longer creates them. The image revision label
+still records the source commit, but a separate version tag is no longer retained.
 PostgreSQL uses the official `postgres:15` image. The frontend and backend share
 one process, so there are no separate frontend/backend images.
 
@@ -220,6 +221,14 @@ To use the published image after the first-time .env/key setup:
 docker compose pull app
 docker compose up -d --no-build
 ```
+
+On another PC, clone this repository, copy `.env.example` to `.env`, set a database
+password, and put the authorized team key at `secrets/gcs-key.json` before running
+those commands. Docker Desktop must use Linux containers. A public Docker Hub
+image is downloadable software, not a hosted website: each PC starts its own
+database and dashboard at `http://localhost:8000`. Raw history and database data
+are not included in the image; initialization downloads/loads them on first start.
+Other PCs cannot reach your running dashboard through this Docker Hub URL.
 
 For local code changes use `docker compose up -d --build`. CI does not rebuild
 after validation. This is continuous delivery to Docker Hub; no remote deployment is
