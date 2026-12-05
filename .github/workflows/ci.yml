@@ -1,17 +1,11 @@
-name: CI
+name: CI/CD
 
+# Pull requests: test/build. Main pushes and manual main runs: test/build/publish.
 on:
   push:
     branches: [main]
   pull_request:
-  workflow_call:
-    inputs:
-      publish_image:
-        type: boolean
-        default: false
-    secrets:
-      DOCKERHUB_TOKEN:
-        required: false
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,7 +16,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Tests, database integration and image build
+    name: Test, build and publish
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -49,6 +43,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
+      # 1. Prepare the tools and run checks against an isolated test database.
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
@@ -70,13 +65,15 @@ jobs:
           mkdir -p secrets
           printf '{}\n' > secrets/gcs-key.json
           docker compose config --quiet
+      # 2. Build once and check the packaged application.
       - name: Build application image
         run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t bike-share-platform:ci .
       - name: Check packaged image excludes secrets and data
         run: |
           docker run --rm --entrypoint python bike-share-platform:ci -c "from pathlib import Path; import dashboard; assert Path('/app/web/index.html').is_file(); assert not Path('/app/.env').exists(); assert not Path('/app/data').exists(); assert not Path('/app/secrets').exists()"
+      # 3. Publish only on main, after all earlier checks pass; never from a PR.
       - name: Check Docker Hub release configuration
-        if: inputs.publish_image || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
@@ -86,13 +83,13 @@ jobs:
             exit 1
           fi
       - name: Sign in to Docker Hub
-        if: inputs.publish_image || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           username: iamyasser
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Publish the image that passed packaging checks
-        if: inputs.publish_image || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           image="iamyasser/bike-share-platform:sha-$GITHUB_SHA"
           docker tag bike-share-platform:ci "$image"

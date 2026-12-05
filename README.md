@@ -187,7 +187,7 @@ restarts. App Docker logs rotate at 10 MB per file, with three files retained.
 Try pausing/starting collection and watch its intentional paused state. Automated
 tests cover stale data and unavailable databases without interrupting your real DB.
 
-**CI:** pushes to main and pull requests run Python tests against a fresh
+**One workflow, `.github/workflows/ci.yml` (CI/CD):** pushes to main and pull requests run Python tests against a fresh
 PostgreSQL 15 service, check JavaScript syntax and Compose configuration, build the
 image, and check that local data/credentials are absent. The test report is kept
 as a GitHub Actions artifact for seven days. CI uses fixtures, not the team GCS key.
@@ -200,7 +200,7 @@ as a GitHub Actions artifact for seven days. CI uses fixtures, not the team GCS 
    secret**, named `DOCKERHUB_TOKEN`. Keep the token out of files and chat.
 3. Push the code to main. CI automatically publishes after all checks pass.
    Pull requests test/build without publishing. To retry a release manually, open
-   **Actions → Publish Docker Hub image → Run workflow**, selecting main.
+   **Actions → CI/CD → Run workflow**, selecting main.
 
 Both automatic and manual releases run the checks, then tag and push that exact built
 image with three tags in `iamyasser/bike-share-platform`:
@@ -224,7 +224,7 @@ docker compose up -d --no-build
 
 For local code changes use `docker compose up -d --build`. CI does not rebuild
 after validation. This is continuous delivery to Docker Hub; no remote deployment is
-configured. The workflows must run on GitHub before claiming CI or publication
+configured. The workflow must run on GitHub before claiming CI or publication
 succeeded there. Local startup remains `docker compose up -d --build`.
 
 ## Six-minute presentation and demo
@@ -258,7 +258,7 @@ you should explain startup, persistence, worker execution, API flow and failures
 - src/web/runtime.py: automatic startup, separate live worker and batch job queue.
 - src/web/queries.py: fixed dashboard queries and cache.
 - src/web/monitoring.py: database probes, freshness rules and metrics.
-- .github/workflows/: CI verification, automatic main-branch Docker Hub publishing and manual retry.
+- .github/workflows/ci.yml: checks → build → publish to Docker Hub on main; manual retry in the same workflow.
 - web/app.js: fetch JSON, render the current mission, poll automatically.
 - collect_live.py: original live HTTP responses and provenance.
 - src/bronze/loader.py: transaction-safe loading of completed files.
