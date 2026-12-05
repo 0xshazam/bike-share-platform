@@ -6,7 +6,7 @@ create_tables.sql creates two empty schemas:
 
 | Schema | Owner | Purpose |
 |---|---|---|
-| staging | Yasser | Source records loaded by Python |
+| staging | Source owner: Yasser for live, teammate for trips/weather | Source records loaded by Python |
 | analytics | Teammate | SQL views/tables for operational answers |
 
 No table interface has been finalized and no ingestion has been implemented.

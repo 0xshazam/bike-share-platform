@@ -1,7 +1,12 @@
-"""Download live feeds -> save original responses -> wait -> repeat.
+"""Collect ONLY live Citi Bike station data, not trip history or weather.
 
-The GBFS index is the directory of feed URLs. Each feed has its own next-fetch time.
-This script only saves files; it never connects to PostgreSQL.
+1. Read the GBFS index to find the live feed URLs.
+2. Download station status (bikes/docks), information (names/locations), and regions.
+3. Save the original responses under data/raw/gbfs/.
+4. Wait until each feed is due, then repeat. Use --once to fetch only one set.
+
+All these URLs belong to ONE source: the live GBFS API.
+This script saves files only; loading PostgreSQL is a separate, future step.
 """
 
 import argparse
@@ -23,12 +28,15 @@ FEEDS = ("gbfs", "station_status", "station_information", "system_regions")
 
 
 def discover(payload):
-    """Support the language-wrapped GBFS 1/2 index and direct feed lists."""
+    """Read the index's directory of live feed names and URLs."""
     data = payload["data"]
     if "feeds" in data:
         listing = data["feeds"]
+    elif "en" in data:
+        listing = data["en"]["feeds"]
     else:
-        listing = data.get("en", next(iter(data.values())))["feeds"]
+        language = next(iter(data))
+        listing = data[language]["feeds"]
     feeds = {feed["name"]: feed["url"] for feed in listing if feed["name"] in FEEDS}
     missing = {"station_status", "station_information"} - feeds.keys()
     if missing:
@@ -37,6 +45,7 @@ def discover(payload):
 
 
 def polling_delay(payload, minimum):
+    """TTL is the source's refresh interval: never poll faster than that."""
     ttl = float(payload.get("ttl", 60))
     if not 0 <= ttl < float("inf"):
         raise ValueError(f"Invalid feed ttl: {ttl}")
@@ -73,6 +82,7 @@ def archive(root, feed, body, metadata):
 
 
 def fetch(root, feed, url):
+    """Download one live feed and save its bytes before parsing the JSON."""
     request = Request(url, headers={"User-Agent": "BikeShareHackathon/0.1", "Accept-Encoding": "identity"})
     with urlopen(request, timeout=20) as response:
         body = response.read()

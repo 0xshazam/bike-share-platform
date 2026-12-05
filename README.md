@@ -1,232 +1,184 @@
 # Bike Share Platform
 
-Two-person Citi Bike hackathon project. We will combine live station status, trip
-history, and weather to help NYC operations identify stations that need attention.
-The stack is Python + PostgreSQL 15 + SQL + Docker Compose. PostgreSQL 15 reuses
-the image already available on Yasser's machine; Docker downloads it on machines
-that do not have it yet.
+Python + PostgreSQL 15 + SQL. Two Docker services: **db** (PostgreSQL) and
+**app** (Python setup/SQL commands).
 
-## Current status
+## Who fetches what?
 
-This is the starter environment, not the finished pipeline.
+| Source | Owner | Current implementation |
+|---|---|---|
+| Live station data: Citi Bike GBFS API | Yasser | collect_live.py works |
+| Trip history: GCS monthly zip files | Teammate | Not implemented; access unverified |
+| Weather: Open-Meteo | Teammate | Not implemented |
+| Transformations and metrics | Teammate | SQL workspace ready; calculations not implemented |
 
-- Implemented: live GBFS collector, original-response archives with checksums,
-  six offline collector tests, PostgreSQL Compose service, and SQL commands.
-- Setup creates the `staging` and `analytics` schemas only. There are **no source
-  tables, loaded records, transformations, or KPIs yet**.
-- Next: inspect a real source sample, agree its table, load it, and verify replay.
-- History bucket: `gs://dbtaquila_bikeshare_history/`. Access is unverified.
-  History download/loading and weather ingestion are not implemented.
-- No dashboard framework is included.
-- Local verification: a one-time real fetch saved the index, station status,
-  station information, and regions. Both station snapshots contained 2,520 records,
-  including the live feed's full geographic scope. Checksums and six offline tests
-  passed. Continuous collection has not been started, and no records are in SQL yet.
+**collect_live.py handles ONLY the first source.** It does not fetch historical
+trips or weather, and it does not load PostgreSQL.
 
-## Understand the architecture in two minutes
+## Setup (Git Bash)
 
-Your teammate's diagram is the proposed full data flow:
+Start Docker Desktop. From the repository root:
 
-```text
-GBFS / trip files / weather
-          |
-          v
-Python collection -> original files in data/raw/
-          |
-          v
-Python loading -> PostgreSQL source tables
-          |
-          v
-Teammate's SQL -> cleaned data -> operational answers
+```bash
+cp .env.example .env
 ```
 
-Bronze means source data, Silver means cleaned/linked data, and Gold means tables
-ready to answer business questions. They can all be schemas (folders for tables)
-inside ONE PostgreSQL database. Quarantine tables retain invalid records for review.
-They are not extra database containers. The dashboard in the diagram is a later
-consumer of the results, not part of this starter.
+Only copy if .env does not already exist. Set DB_PASSWORD in .env; keep it private.
 
-Today, only collection code, database setup, and a SQL runner are implemented.
-The starter calls its schemas `staging` and `analytics`; the diagram uses
-`bronze`, `silver`, and `gold`. Agree the names with the teammate's actual SQL
-before adding tables. No schema rename or layered model has been implemented yet.
-
-Read the code in this order:
-
-1. `docker-compose.yml`: what runs, how it connects, and where data persists.
-2. `db.py`: how Python opens a database connection.
-3. `main.py`: choose setup or transformation SQL, then execute it.
-4. `collect_live.py`: start with `main`, then `run_cycle`, then `fetch` and `archive`.
-
-The collector has one loop. `next_fetch` remembers when each feed may be downloaded
-again, so a frequently changing status feed does not wait for station information.
-`discover` reads feed URLs from the index; `fetch` downloads; `archive` saves the
-body and provenance. `atomic_write` uses a temporary filename until writing finishes.
-Checksums identify the original bytes; they do not prevent duplicate database rows.
-Duplicate prevention belongs in the next loader and its database keys.
-
-## Files
-
-```text
-docker-compose.yml       PostgreSQL, one-shot Python app, optional live collector
-Dockerfile               Python runtime and dependencies
-.env.example             Configuration template; .env stays private
-requirements.txt         PostgreSQL driver and .env reader
-collect_live.py          Existing live collector; independent of PostgreSQL
-db.py                    Shared database connection
-main.py                  Explicit init-db and transform commands
-sql/create_tables.sql    Database setup; future staging table definitions
-sql/transformations.sql  Teammate's analytical SQL
-tests/                   Offline collector tests
-docs/                    Next steps and data decisions
+```bash
+docker compose up -d --build
+docker compose ps -a
+docker compose logs app
 ```
 
-All of `data/` is ignored by Git. The collector creates directories when needed;
-empty directories and `.gitkeep` files are unnecessary. Raw snapshots go in
-`data/raw/gbfs/`; later exports can go in `data/processed/`.
+Expected: db is healthy; app prints "Committed create_tables.sql" and exits with
+code 0. That is normal: app runs a command, not a web server.
+Setup currently creates only the empty staging and analytics schemas.
 
-## Setup with Docker (recommended)
+To work with Python on your laptop:
 
-Install Git and Docker Desktop with Linux containers, then start Docker Desktop.
-From a terminal in the cloned repository:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Do this only if `.env` does not already exist. Edit it and change `DB_PASSWORD`.
-Never commit this file. The example database/user name is `bikeshare`.
-
-```powershell
-docker compose -f docker-compose.yml up -d --build
-docker compose -f docker-compose.yml ps -a
-docker compose -f docker-compose.yml logs app
-```
-
-Expected: `db` is healthy, and `app` exits with code 0 after printing
-`Committed create_tables.sql`. The app is a setup command, so it is supposed to
-exit. The optional live collector does not start with this command.
-
-Inspect the empty database (using the example user/database names):
-
-```powershell
-docker compose -f docker-compose.yml exec db psql -U bikeshare -d bikeshare -c "\dn"
-docker compose -f docker-compose.yml exec db psql -U bikeshare -d bikeshare
-```
-
-In the SQL shell, `\dn` lists schemas, `\dt staging.*` lists staging tables once
-ingestion is added, and `\q` exits. If you changed `DB_USER` or `DB_NAME`, use
-those values in the psql commands.
-
-If host port 5432 is busy, change `DB_PORT` in `.env` (for example to 5433).
-Containers always connect to `db:5432`; local Python uses `localhost:DB_PORT`.
-The published database port accepts connections only from your own machine.
-
-## Teammate: start working on SQL
-
-1. Run the Docker setup above.
-2. Read [the data contract](docs/DATA_CONTRACT.md). Agree the first source table
-   together before writing queries that depend on its columns.
-3. Edit `sql/transformations.sql`. It is mounted into the app, so SQL changes
-   do not need an image rebuild.
-4. Execute it explicitly:
-
-```powershell
-docker compose -f docker-compose.yml run --rm app python main.py transform
-```
-
-The starter transformation file only sets a local SQL search path; it calculates
-nothing. Future SQL should read `staging.*` and write `analytics.*`. Each execution
-commits the whole file or rolls it back on an error. Write the SQL so a successful
-rerun does not duplicate results.
-
-If `sql/create_tables.sql` changes, apply it explicitly:
-
-```powershell
-docker compose -f docker-compose.yml run --rm app python main.py init-db
-```
-
-There is no automatic transformation loop. Rebuild after Python/dependency
-changes: `docker compose -f docker-compose.yml build`.
-
-## Optional: start live collection early
-
-Fetch one set of snapshots first:
-
-```powershell
-docker compose -f docker-compose.yml run --rm collector python collect_live.py --once
-```
-
-If it succeeds, run continuously:
-
-```powershell
-docker compose -f docker-compose.yml up -d collector
-docker compose -f docker-compose.yml logs -f collector
-```
-
-Ctrl+C leaves the log view; the container keeps collecting. Stop it with
-`docker compose -f docker-compose.yml stop collector`. Do not also run the native
-collector against the same directory at the same time.
-
-Each response is saved as gzip plus metadata with the URL, UTC fetch time, byte
-count, and SHA-256. Decompression recovers the original received bytes. Polling
-respects feed TTL. Files ending in `.partial` and snapshots without completed
-metadata must not be loaded. Collection does not load PostgreSQL. Source access
-needs a successful real fetch before it can be called verified.
-
-## Run Python locally (database still in Docker)
-
-Requires Python 3.11+ and the same `.env` setup. PowerShell, from the repo:
-
-```powershell
+```bash
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-docker compose -f docker-compose.yml up -d --wait db
-.\.venv\Scripts\python.exe main.py init-db
-.\.venv\Scripts\python.exe main.py transform
+source .venv/Scripts/activate
+python -m pip install -r requirements.txt
 ```
 
-`db.py` reads the repository's `.env`; existing environment variables take priority.
-The collector itself needs only the Python standard library:
+On Linux/macOS, use `source .venv/bin/activate`. In Windows PowerShell use
+`Copy-Item .env.example .env` for the copy and
+`.\.venv\Scripts\python.exe` instead of activating Python.
 
-```powershell
+## Yasser: collect live data
+
+```bash
 python collect_live.py --once
 python collect_live.py
 ```
 
-Native collection reads environment variables and built-in defaults, not `.env`.
-Docker Compose passes the configured collector variables automatically.
+The first command fetches one set. The second repeats until Ctrl+C; keep its
+terminal open. No separate collector container is needed.
 
-## Checks and stopping
+What the script does:
 
-```powershell
-python -m unittest discover -s tests -v
-docker compose -f docker-compose.yml config --quiet
-docker compose -f docker-compose.yml stop
+1. Read the GBFS index: a directory of live feed URLs.
+2. Fetch station_status (bikes/free docks), station_information (names/locations),
+   and system_regions (geographic regions). These are all from ONE live source.
+3. Save original responses as gzip plus metadata in data/raw/gbfs/.
+4. Wait until each feed is due, then repeat. A failed request is retried.
+
+Read its functions in this order: main -> run_cycle -> fetch -> archive.
+discover reads the directory; polling_delay respects the source refresh interval;
+atomic_write uses .partial files so a loader cannot mistake an unfinished write
+for a completed snapshot. Metadata includes the URL, UTC fetch time and checksum.
+
+The collector uses built-in defaults and optional GBFS_* environment variables.
+When run directly, it does not automatically read .env.
+
+## Teammate: fetch trip history
+
+Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install).
+Put the organizer's service-account JSON key in secrets/gcs-key.json (ignored by
+Git). Then, from Git Bash:
+
+```bash
+gcloud auth activate-service-account --key-file=secrets/gcs-key.json
+gcloud storage ls gs://dbtaquila_bikeshare_history/
+mkdir -p data/raw/trips
 ```
 
-The named `pgdata` volume keeps PostgreSQL data across restarts; `./data` keeps raw
-files on the host. Do not delete the volume when stopping. Changing credentials
-in `.env` does not update an already initialized database; agree them at setup.
+Access is verified only when listing succeeds. If it fails, check the supplied
+key/bucket permissions with the organizer. Pick one zip URI from the listing:
 
-## Two-person split
+```bash
+gcloud storage cp "PASTE_ONE_ZIP_URI_FROM_LISTING" data/raw/trips/
+```
 
-| Owner | Work |
-|---|---|
-| Yasser | Compose, configuration, collection, ingestion, DB setup, load/replay checks |
-| Teammate | Transformation SQL, station mapping, analytical checks, KPIs and interpretation |
-| Both | Agree table grains/keys, review results, explain assumptions in the demo |
+Replace the placeholder with the real URI. Start with one file. Each zip can
+contain multiple CSV parts: process every part in chunks when building the loader.
+Keep original files unchanged. Agree table names, columns, types and unique keys
+before loading.
 
-Work against one agreed table interface: schema/table name, columns, types, what
-one row represents, and unique key. Yasser owns the loader and source-table DDL;
-the teammate owns transformation SQL. Do not independently create competing source
-tables. Each teammate runs PostgreSQL locally; raw files and credentials are not
-shared through Git. Exchange a small sanitized sample/schema when needed.
+Commands: [authenticate](https://cloud.google.com/sdk/gcloud/reference/auth/activate-service-account),
+[list](https://cloud.google.com/sdk/gcloud/reference/storage/ls),
+[download](https://cloud.google.com/sdk/gcloud/reference/storage/cp).
 
-Next milestone: **one real source loaded and replayed with stable row counts**.
-Then add history/weather and transformations. See [the build plan](docs/BUILD_PLAN.md).
-GitHub publication stays manual.
+## Teammate: fetch weather
 
-Keep `.env`, service-account keys, `secrets/`, raw data, and logs out of Git.
-Bucket credentials are not required for this boilerplate. When provided, mount
-the key read-only; do not put it in the image or repository.
+Use Open-Meteo's historical endpoint for trip dates and forecast endpoint for
+today. These are example requests for one NYC coordinate, using UTC Unix times:
+
+```bash
+mkdir -p data/raw/weather
+curl --fail --show-error --location "https://archive-api.open-meteo.com/v1/archive?latitude=40.7128&longitude=-74.0060&start_date=2026-01-01&end_date=2026-01-02&hourly=temperature_2m,precipitation&timezone=GMT&timeformat=unixtime" -o data/raw/weather/history_sample.json
+curl --fail --show-error --location "https://api.open-meteo.com/v1/forecast?latitude=40.7128&longitude=-74.0060&hourly=temperature_2m,precipitation&timezone=GMT&timeformat=unixtime&forecast_days=1" -o data/raw/weather/today.json
+```
+
+The historical dates are only a small example: change them to match the trip
+period being loaded. Save the responses, inspect hourly.time and matching arrays,
+then implement the weather loader. One NYC coordinate is a spatial approximation.
+
+Documentation: [historical weather](https://open-meteo.com/en/docs/historical-weather-api),
+[forecast](https://open-meteo.com/en/docs). These download commands have not been
+run for this project yet.
+
+## Run setup and your teammate's SQL
+
+```bash
+docker compose run --rm app python main.py init-db
+docker compose run --rm app python main.py transform
+```
+
+Or, with the virtual environment active:
+
+```bash
+python main.py init-db
+python main.py transform
+```
+
+main.py chooses create_tables.sql or transformations.sql, reads it, and executes
+it using db.py. Success commits the file; an error rolls it back.
+SQL files are mounted into app: edit them without rebuilding the image.
+
+## Shared architecture and files
+
+```text
+Sources -> original files in data/raw/ -> Python loaders -> PostgreSQL
+                                                        -> teammate's SQL -> answers
+```
+
+Your teammate's Bronze/Silver/Gold diagram means source / cleaned / answer-ready
+tables. All can live in ONE PostgreSQL database. Our starter currently uses
+staging and analytics: agree final schema names with his SQL before adding tables.
+Source tables, loaders, metrics and a dashboard have not been implemented yet.
+
+- docker-compose.yml: db and app, network connection and persistent DB storage.
+- db.py: shared PostgreSQL connection; reads .env.
+- main.py: runs the selected SQL file.
+- collect_live.py: live GBFS files only.
+- sql/create_tables.sql: source-table setup.
+- sql/transformations.sql: teammate's transformations.
+- docs/DATA_CONTRACT.md: table decisions and data pitfalls.
+
+Yasser owns infrastructure, live collection and the first live load. The teammate
+owns history/weather fetching and loading, transformations and metrics.
+Both agree table grains and keys before dependent code. Each runs PostgreSQL
+locally; data and credentials are not shared through Git.
+
+## Checks and storage
+
+```bash
+python -m unittest discover -s tests -v
+docker compose config --quiet
+docker compose stop
+```
+
+Six offline tests pass. One real GBFS fetch was verified, with 2,520 station records
+in each station feed (including stations outside NYC). No data has been loaded
+into PostgreSQL, and continuous collection has not been started.
+
+PostgreSQL reuses the existing postgres:15 image. Its pgdata volume persists data.
+Do not delete it to stop the project. Changing .env does not automatically change
+credentials in an initialized database. Host Python uses localhost:DB_PORT;
+containers use db:5432. Change DB_PORT if the host port is occupied.
+
+All of data/, .env, .venv/, secrets/ and logs are ignored by Git. Next milestone:
+load one real snapshot, replay it, and verify stable row counts.

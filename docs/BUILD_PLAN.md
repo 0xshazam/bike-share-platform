@@ -18,12 +18,11 @@
 
 ## 3. Divide the remaining work
 
-Yasser: verify history bucket access using the organizer's credentials, inspect a
-sample, then implement bounded-memory loading of every CSV part. Add weather later.
-Check access and disk space before downloading large archives.
+Yasser: infrastructure, PostgreSQL setup, live collection and the first live load.
 
-Teammate: transformations, station matching, time handling, analytical checks and
-metrics. Both agree source table changes before building dependent code.
+Teammate: trip-history and weather fetching/loading, transformations, station
+matching, time handling, analytical checks and metrics. Source access instructions
+are in the README. Both agree table names and columns before dependent code.
 
 ## 4. Demonstrate evidence
 
