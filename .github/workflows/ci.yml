@@ -76,7 +76,7 @@ jobs:
         run: |
           docker run --rm --entrypoint python bike-share-platform:ci -c "from pathlib import Path; import dashboard; assert Path('/app/web/index.html').is_file(); assert not Path('/app/.env').exists(); assert not Path('/app/data').exists(); assert not Path('/app/secrets').exists()"
       - name: Check Docker Hub release configuration
-        if: inputs.publish_image
+        if: inputs.publish_image || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
@@ -86,13 +86,13 @@ jobs:
             exit 1
           fi
       - name: Sign in to Docker Hub
-        if: inputs.publish_image
+        if: inputs.publish_image || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: docker/login-action@v4
         with:
           username: iamyasser
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Publish the image that passed packaging checks
-        if: inputs.publish_image
+        if: inputs.publish_image || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: |
           image="iamyasser/bike-share-platform:sha-$GITHUB_SHA"
           docker tag bike-share-platform:ci "$image"

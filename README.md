@@ -198,12 +198,13 @@ as a GitHub Actions artifact for seven days. CI uses fixtures, not the team GCS 
 2. Create a Docker Hub access token with write permission. Store it directly in
    GitHub repository **Settings → Secrets and variables → Actions → New repository
    secret**, named `DOCKERHUB_TOKEN`. Keep the token out of files and chat.
-3. Push the code to GitHub, then open **Actions → Publish Docker Hub image → Run
-   workflow**, selecting main.
+3. Push the code to main. CI automatically publishes after all checks pass.
+   Pull requests test/build without publishing. To retry a release manually, open
+   **Actions → Publish Docker Hub image → Run workflow**, selecting main.
 
-The manual release runs the same checks, then tags and pushes that exact built
+Both automatic and manual releases run the checks, then tag and push that exact built
 image as `iamyasser/bike-share-platform:sha-<full-commit-SHA>`. It does not rebuild
-after validation. Publication is a manual release; no remote deployment is
+after validation. This is continuous delivery to Docker Hub; no remote deployment is
 configured. The workflows must run on GitHub before claiming CI or publication
 succeeded there. Local startup remains `docker compose up -d --build`.
 
@@ -238,7 +239,7 @@ you should explain startup, persistence, worker execution, API flow and failures
 - src/web/runtime.py: automatic startup, separate live worker and batch job queue.
 - src/web/queries.py: fixed dashboard queries and cache.
 - src/web/monitoring.py: database probes, freshness rules and metrics.
-- .github/workflows/: CI verification and manual Docker Hub release.
+- .github/workflows/: CI verification, automatic main-branch Docker Hub publishing and manual retry.
 - web/app.js: fetch JSON, render the current mission, poll automatically.
 - collect_live.py: original live HTTP responses and provenance.
 - src/bronze/loader.py: transaction-safe loading of completed files.
