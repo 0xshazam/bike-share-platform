@@ -1,5 +1,3 @@
-"""Shared PostgreSQL connection; used by setup and future ingestion scripts."""
-
 import os
 from pathlib import Path
 
@@ -8,7 +6,6 @@ from dotenv import load_dotenv
 
 
 def connect():
-    # Existing environment variables (including Compose's DB_HOST) take priority.
     load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
     return psycopg.connect(
         host=os.getenv("DB_HOST", "localhost"),

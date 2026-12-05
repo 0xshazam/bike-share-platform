@@ -5,3 +5,7 @@
 !requirements.txt
 !sql/
 !sql/**
+!src/
+!src/**
+**/__pycache__/
+**/*.pyc

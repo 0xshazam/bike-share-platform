@@ -1,4 +1,4 @@
-"""Collect ONLY live Citi Bike station data, not trip history or weather.
+"""Collect ONLY live Citi Bike station data.
 
 1. Read the GBFS index to find the live feed URLs.
 2. Download station status (bikes/docks), information (names/locations), and regions.
