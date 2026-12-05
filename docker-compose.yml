@@ -1,0 +1,52 @@
+services:
+  db:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:?Copy .env.example to .env and set DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./sql:/app/sql:ro
+      - ./data:/app/data
+
+  collector:
+    build: .
+    profiles: [live]
+    command: ["python", "collect_live.py"]
+    restart: unless-stopped
+    init: true
+    environment:
+      GBFS_INDEX_URL: ${GBFS_INDEX_URL:-https://gbfs.citibikenyc.com/gbfs/gbfs.json}
+      GBFS_RAW_DIR: /data/raw/gbfs
+      GBFS_MIN_POLL_SECONDS: ${GBFS_MIN_POLL_SECONDS:-30}
+      GBFS_INFORMATION_SECONDS: ${GBFS_INFORMATION_SECONDS:-900}
+    volumes:
+      - ./data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  pgdata:
